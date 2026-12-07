@@ -298,6 +298,24 @@ class _Services_screenState extends State<Services_screen> {
     );
   }
 
+  ({int min, int max}) _resolveTimeRange(Map<String, dynamic> data) {
+    final int? rawMin = (data['estimatedMinMinutes'] as num?)?.toInt();
+    final int? rawMax = (data['estimatedMaxMinutes'] as num?)?.toInt();
+    final int legacy = (data['estimatedMinutes'] is num)
+        ? (data['estimatedMinutes'] as num).toInt()
+        : 15;
+    final int minMinutes = (rawMin != null && rawMin > 0) ? rawMin : (legacy > 0 ? legacy : 15);
+    final int maxMinutes = (rawMax != null && rawMax >= minMinutes)
+        ? rawMax
+        : (minMinutes + 5);
+    return (min: minMinutes, max: maxMinutes);
+  }
+
+  String _formatTimeRange(int minMinutes, int maxMinutes, {String unit = 'mins'}) {
+    if (minMinutes == maxMinutes) return '$minMinutes $unit';
+    return '$minMinutes-$maxMinutes $unit';
+  }
+
   Widget _serviceCard(
     BuildContext context, {
     required String serviceId,
@@ -306,9 +324,10 @@ class _Services_screenState extends State<Services_screen> {
     final serviceName = data['name']?.toString() ?? 'Unnamed Service';
     final description = data['description']?.toString() ?? 'No description available';
     final isAvailable = (data['isActive'] ?? data['isAvailable'] ?? true) as bool;
-    final estimatedMinutes = (data['estimatedMinutes'] is num)
-        ? (data['estimatedMinutes'] as num).toInt()
-        : 15;
+    final range = _resolveTimeRange(data);
+    final estimatedMinMinutes = range.min;
+    final estimatedMaxMinutes = range.max;
+    final estimatedMinutes = ((estimatedMinMinutes + estimatedMaxMinutes) / 2).round();
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
@@ -330,6 +349,8 @@ class _Services_screenState extends State<Services_screen> {
                     serviceName: serviceName,
                     description: description,
                     estimatedMinutes: estimatedMinutes,
+                    estimatedMinMinutes: estimatedMinMinutes,
+                    estimatedMaxMinutes: estimatedMaxMinutes,
                     serviceData: data,
                   )
               : () {
@@ -417,7 +438,7 @@ class _Services_screenState extends State<Services_screen> {
                           ),
                           const SizedBox(width: 4),
                           Text(
-                            '~$estimatedMinutes mins',
+                            _formatTimeRange(estimatedMinMinutes, estimatedMaxMinutes),
                             style: const TextStyle(
                               color: subTextColor,
                               fontSize: 11,
@@ -545,6 +566,8 @@ class _Services_screenState extends State<Services_screen> {
     required String serviceName,
     required String description,
     required int estimatedMinutes,
+    required int estimatedMinMinutes,
+    required int estimatedMaxMinutes,
     required Map<String, dynamic> serviceData,
   }) {
     final user = FirebaseAuth.instance.currentUser;
@@ -696,7 +719,11 @@ class _Services_screenState extends State<Services_screen> {
                                 ),
                                 const SizedBox(width: 4),
                                 Text(
-                                  '~$estimatedMinutes min',
+                                  _formatTimeRange(
+                                    estimatedMinMinutes,
+                                    estimatedMaxMinutes,
+                                    unit: 'min',
+                                  ),
                                   style: const TextStyle(
                                     color: gold,
                                     fontWeight: FontWeight.bold,
@@ -1204,6 +1231,8 @@ class _Services_screenState extends State<Services_screen> {
                                     serviceName: serviceName,
                                     patientName: patientName,
                                     estimatedMinutes: estimatedMinutes,
+                                    estimatedMinMinutes: estimatedMinMinutes,
+                                    estimatedMaxMinutes: estimatedMaxMinutes,
                                     timeSlot: isLiveQueue ? 'Live Queue' : selectedSlot,
                                     bookingType: isLiveQueue ? 'Live Walk-in' : 'Scheduled Slot',
                                     doctorDetails: selectedDoctor,
@@ -1257,6 +1286,8 @@ class _Services_screenState extends State<Services_screen> {
     required String serviceName,
     required String patientName,
     required int estimatedMinutes,
+    required int estimatedMinMinutes,
+    required int estimatedMaxMinutes,
     required String timeSlot,
     required String bookingType,
     required Map<String, dynamic> doctorDetails,
@@ -1329,6 +1360,8 @@ class _Services_screenState extends State<Services_screen> {
           'joinedAt': FieldValue.serverTimestamp(),
           'createdAt': FieldValue.serverTimestamp(),
           'estimatedMinutes': estimatedMinutes,
+          'estimatedMinMinutes': estimatedMinMinutes,
+          'estimatedMaxMinutes': estimatedMaxMinutes,
         });
       });
 
@@ -1343,6 +1376,8 @@ class _Services_screenState extends State<Services_screen> {
         hospitalName: hospitalName,
         patientName: patientName,
         estimatedMinutes: estimatedMinutes,
+        estimatedMinMinutes: estimatedMinMinutes,
+        estimatedMaxMinutes: estimatedMaxMinutes,
         timeSlot: timeSlot,
         bookingType: bookingType,
         doctorDetails: doctorDetails,
@@ -1369,6 +1404,8 @@ class _Services_screenState extends State<Services_screen> {
     required String hospitalName,
     required String patientName,
     required int estimatedMinutes,
+    required int estimatedMinMinutes,
+    required int estimatedMaxMinutes,
     required String timeSlot,
     required String bookingType,
     required Map<String, dynamic> doctorDetails,
@@ -1553,7 +1590,7 @@ class _Services_screenState extends State<Services_screen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Estimated wait: ~$estimatedMinutes mins',
+                          'Estimated wait: ${_formatTimeRange(estimatedMinMinutes, estimatedMaxMinutes)}',
                           style: const TextStyle(
                             color: subTextColor,
                             fontSize: 12,

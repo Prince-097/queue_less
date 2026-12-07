@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'AdminDataHelper.dart';
 
 class ServicesScreen extends StatefulWidget {
@@ -418,10 +419,149 @@ class _ServicesScreenState extends State<ServicesScreen> {
       ),
     );
   }
+  ({int min, int max}) _resolveTimeRange(Map<String, dynamic> service) {
+    final int? rawMin = (service['estimatedMinMinutes'] as num?)?.toInt();
+    final int? rawMax = (service['estimatedMaxMinutes'] as num?)?.toInt();
+    final int legacy = (service['estimatedMinutes'] as num?)?.toInt() ?? 15;
+    final int minMinutes = (rawMin != null && rawMin > 0) ? rawMin : (legacy > 0 ? legacy : 15);
+    final int maxMinutes = (rawMax != null && rawMax >= minMinutes)
+        ? rawMax
+        : (minMinutes + 5);
+    return (min: minMinutes, max: maxMinutes);
+  }
+
+  String _formatTimeRange(int minMinutes, int maxMinutes) {
+    if (minMinutes == maxMinutes) return '$minMinutes min';
+    return '$minMinutes - $maxMinutes min';
+  }
+
+  Widget _buildTimeRangeSelector({
+    required TextEditingController minController,
+    required TextEditingController maxController,
+    required void Function(VoidCallback fn) setDialogState,
+  }) {
+    const List<(int, int)> presets = [
+      (5, 10),
+      (10, 15),
+      (15, 20),
+      (20, 30),
+      (30, 45),
+    ];
+
+    final currentMin = int.tryParse(minController.text.trim());
+    final currentMax = int.tryParse(maxController.text.trim());
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Estimated Time Range (minutes)',
+          style: TextStyle(color: subTextColor, fontSize: 13),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: minController,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                onChanged: (_) => setDialogState(() {}),
+                style: const TextStyle(color: textColor),
+                decoration: InputDecoration(
+                  labelText: 'Min (min)',
+                  labelStyle: const TextStyle(color: subTextColor, fontSize: 12),
+                  hintText: 'e.g. 10',
+                  hintStyle: TextStyle(color: subTextColor.withOpacity(0.5)),
+                  filled: true,
+                  fillColor: Colors.black.withOpacity(0.20),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(9),
+                    borderSide: BorderSide(color: Colors.white.withOpacity(0.10)),
+                  ),
+                ),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 10),
+              child: Text(
+                'to',
+                style: TextStyle(
+                  color: subTextColor,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Expanded(
+              child: TextField(
+                controller: maxController,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                onChanged: (_) => setDialogState(() {}),
+                style: const TextStyle(color: textColor),
+                decoration: InputDecoration(
+                  labelText: 'Max (min)',
+                  labelStyle: const TextStyle(color: subTextColor, fontSize: 12),
+                  hintText: 'e.g. 15',
+                  hintStyle: TextStyle(color: subTextColor.withOpacity(0.5)),
+                  filled: true,
+                  fillColor: Colors.black.withOpacity(0.20),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(9),
+                    borderSide: BorderSide(color: Colors.white.withOpacity(0.10)),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: presets.map((preset) {
+            final bool isSelected =
+                currentMin == preset.$1 && currentMax == preset.$2;
+            return InkWell(
+              onTap: () {
+                setDialogState(() {
+                  minController.text = preset.$1.toString();
+                  maxController.text = preset.$2.toString();
+                });
+              },
+              borderRadius: BorderRadius.circular(16),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: isSelected
+                      ? gold.withOpacity(0.20)
+                      : Colors.white.withOpacity(0.05),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: isSelected ? gold : Colors.white.withOpacity(0.12),
+                  ),
+                ),
+                child: Text(
+                  '${preset.$1}-${preset.$2} min',
+                  style: TextStyle(
+                    color: isSelected ? lightGold : subTextColor,
+                    fontSize: 11,
+                    fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                  ),
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+      ],
+    );
+  }
+
   Future<void> openAddServiceDialog() async {
     final nameController = TextEditingController();
     final descriptionController = TextEditingController();
-    final timeController = TextEditingController();
+    final minTimeController = TextEditingController(text: '10');
+    final maxTimeController = TextEditingController(text: '15');
     final doctorNameController = TextEditingController();
     final doctorDesignationController = TextEditingController();
     final doctorRoomController = TextEditingController();
@@ -462,11 +602,10 @@ class _ServicesScreenState extends State<ServicesScreen> {
                         hint: 'Example: Consultation with a doctor',
                       ),
                       const SizedBox(height: 14),
-                      _dialogField(
-                        controller: timeController,
-                        label: 'Estimated Time (minutes)',
-                        hint: 'Example: 20',
-                        keyboardType: TextInputType.number,
+                      _buildTimeRangeSelector(
+                        minController: minTimeController,
+                        maxController: maxTimeController,
+                        setDialogState: setDialogState,
                       ),
                       const SizedBox(height: 14),
                       _dialogField(
@@ -523,10 +662,20 @@ class _ServicesScreenState extends State<ServicesScreen> {
                   onPressed: () async {
                     final name = nameController.text.trim();
                     final description = descriptionController.text.trim();
-                    final minutes = int.tryParse(timeController.text.trim());
+                    final minMinutes = int.tryParse(minTimeController.text.trim());
+                    final maxMinutes = int.tryParse(maxTimeController.text.trim());
 
-                    if (name.isEmpty || description.isEmpty || minutes == null) {
-                      showMessage('Enter all service details correctly.');
+                    if (name.isEmpty ||
+                        description.isEmpty ||
+                        minMinutes == null ||
+                        maxMinutes == null ||
+                        minMinutes <= 0) {
+                      showMessage('Enter all service details and a valid time range.');
+                      return;
+                    }
+
+                    if (maxMinutes < minMinutes) {
+                      showMessage('Max time must be greater than or equal to min time.');
                       return;
                     }
 
@@ -537,7 +686,10 @@ class _ServicesScreenState extends State<ServicesScreen> {
                         .add({
                       'name': name,
                       'description': description,
-                      'estimatedMinutes': minutes,
+                      'estimatedMinutes': ((minMinutes + maxMinutes) / 2).round(),
+                      'estimatedMinMinutes': minMinutes,
+                      'estimatedMaxMinutes': maxMinutes,
+                      'estimatedTimeRange': _formatTimeRange(minMinutes, maxMinutes),
                       'isActive': isActive,
                       'doctorName': doctorNameController.text.trim(),
                       'doctorDesignation': doctorDesignationController.text.trim(),
@@ -561,7 +713,8 @@ class _ServicesScreenState extends State<ServicesScreen> {
 
     nameController.dispose();
     descriptionController.dispose();
-    timeController.dispose();
+    minTimeController.dispose();
+    maxTimeController.dispose();
     doctorNameController.dispose();
     doctorDesignationController.dispose();
     doctorRoomController.dispose();
@@ -675,7 +828,9 @@ class _ServicesScreenState extends State<ServicesScreen> {
                         minWidth: constraints.maxWidth,
                       ),
                       child: DataTable(
-                        columnSpacing: 42,
+                        columnSpacing: 36,
+                        dataRowMinHeight: 56,
+                        dataRowMaxHeight: 72,
                         headingRowColor: WidgetStatePropertyAll(
                           Colors.black.withOpacity(0.18),
                         ),
@@ -743,12 +898,14 @@ class _ServicesScreenState extends State<ServicesScreen> {
                         ],
                         rows: services.map((serviceDoc) {
                           final service = serviceDoc.data();
+                          final range = _resolveTimeRange(service);
 
                           return _serviceRow(
                             serviceDoc.id,
                             service['name'] ?? '',
                             service['description'] ?? '',
-                            ((service['estimatedMinutes'] as num?)?.toInt() ?? 0) as int,
+                            range.min,
+                            range.max,
                             service['isActive'] ?? true,
                             doctorName: service['doctorName'] ?? '',
                             doctorDesignation: service['doctorDesignation'] ?? '',
@@ -770,7 +927,8 @@ class _ServicesScreenState extends State<ServicesScreen> {
       String serviceId,
       String oldName,
       String oldDescription,
-      int oldMinutes,
+      int oldMinMinutes,
+      int oldMaxMinutes,
       bool oldIsActive, {
       String oldDoctorName = '',
       String oldDoctorDesignation = '',
@@ -780,8 +938,11 @@ class _ServicesScreenState extends State<ServicesScreen> {
     final descriptionController = TextEditingController(
       text: oldDescription,
     );
-    final timeController = TextEditingController(
-      text: oldMinutes.toString(),
+    final minTimeController = TextEditingController(
+      text: oldMinMinutes.toString(),
+    );
+    final maxTimeController = TextEditingController(
+      text: oldMaxMinutes.toString(),
     );
     final doctorNameController = TextEditingController(text: oldDoctorName);
     final doctorDesignationController =
@@ -808,7 +969,7 @@ class _ServicesScreenState extends State<ServicesScreen> {
                 ),
               ),
               content: SizedBox(
-                width: 400,
+                width: 420,
                 child: SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -825,11 +986,10 @@ class _ServicesScreenState extends State<ServicesScreen> {
                         hint: 'Service description',
                       ),
                       const SizedBox(height: 14),
-                      _dialogField(
-                        controller: timeController,
-                        label: 'Estimated Time (minutes)',
-                        hint: 'Example: 20',
-                        keyboardType: TextInputType.number,
+                      _buildTimeRangeSelector(
+                        minController: minTimeController,
+                        maxController: maxTimeController,
+                        setDialogState: setDialogState,
                       ),
                       const SizedBox(height: 14),
                       _dialogField(
@@ -884,10 +1044,20 @@ class _ServicesScreenState extends State<ServicesScreen> {
                   onPressed: () async {
                     final name = nameController.text.trim();
                     final description = descriptionController.text.trim();
-                    final minutes = int.tryParse(timeController.text.trim());
+                    final minMinutes = int.tryParse(minTimeController.text.trim());
+                    final maxMinutes = int.tryParse(maxTimeController.text.trim());
 
-                    if (name.isEmpty || description.isEmpty || minutes == null) {
-                      showMessage('Enter all service details correctly.');
+                    if (name.isEmpty ||
+                        description.isEmpty ||
+                        minMinutes == null ||
+                        maxMinutes == null ||
+                        minMinutes <= 0) {
+                      showMessage('Enter all service details and a valid time range.');
+                      return;
+                    }
+
+                    if (maxMinutes < minMinutes) {
+                      showMessage('Max time must be greater than or equal to min time.');
                       return;
                     }
 
@@ -899,7 +1069,10 @@ class _ServicesScreenState extends State<ServicesScreen> {
                         .update({
                       'name': name,
                       'description': description,
-                      'estimatedMinutes': minutes,
+                      'estimatedMinutes': ((minMinutes + maxMinutes) / 2).round(),
+                      'estimatedMinMinutes': minMinutes,
+                      'estimatedMaxMinutes': maxMinutes,
+                      'estimatedTimeRange': _formatTimeRange(minMinutes, maxMinutes),
                       'isActive': isActive,
                       'doctorName': doctorNameController.text.trim(),
                       'doctorDesignation': doctorDesignationController.text.trim(),
@@ -923,7 +1096,8 @@ class _ServicesScreenState extends State<ServicesScreen> {
 
     nameController.dispose();
     descriptionController.dispose();
-    timeController.dispose();
+    minTimeController.dispose();
+    maxTimeController.dispose();
     doctorNameController.dispose();
     doctorDesignationController.dispose();
     doctorRoomController.dispose();
@@ -984,7 +1158,8 @@ class _ServicesScreenState extends State<ServicesScreen> {
       String serviceId,
       String name,
       String description,
-      int minutes,
+      int minMinutes,
+      int maxMinutes,
       bool isActive, {
       String doctorName = '',
       String doctorDesignation = '',
@@ -1032,9 +1207,28 @@ class _ServicesScreenState extends State<ServicesScreen> {
           ),
         ),
         DataCell(
-          Text(
-            '$minutes min',
-            style: const TextStyle(color: textColor),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: gold.withOpacity(0.10),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: gold.withOpacity(0.22)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.schedule_outlined, size: 13, color: lightGold),
+                const SizedBox(width: 5),
+                Text(
+                  _formatTimeRange(minMinutes, maxMinutes),
+                  style: const TextStyle(
+                    color: textColor,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
         DataCell(
@@ -1094,7 +1288,8 @@ class _ServicesScreenState extends State<ServicesScreen> {
                     serviceId,
                     name,
                     description,
-                    minutes,
+                    minMinutes,
+                    maxMinutes,
                     isActive,
                     oldDoctorName: doctorName,
                     oldDoctorDesignation: doctorDesignation,

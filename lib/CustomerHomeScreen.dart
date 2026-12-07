@@ -288,7 +288,10 @@ class _HomeScreenState extends State<HomeScreen> {
         final patientName = data['userName']?.toString() ?? data['customerName']?.toString() ?? '';
         final hospitalName = data['hospitalName']?.toString() ?? 'Sunrise Care Hospital';
         final timeSlot = data['timeSlot']?.toString();
-        final estimatedWait = data['estimatedMinutes'] ?? 15;
+        final int estimatedWait = (data['estimatedMinutes'] as num?)?.toInt() ?? 15;
+        final int minWait = (data['estimatedMinMinutes'] as num?)?.toInt() ?? estimatedWait;
+        final int maxWait = (data['estimatedMaxMinutes'] as num?)?.toInt() ?? (minWait + 5);
+        final String waitRangeText = minWait == maxWait ? '$minWait mins' : '$minWait-$maxWait mins';
         final doctorName = data['doctorName']?.toString();
         final doctorDesignation = data['doctorDesignation']?.toString();
         final doctorRoom = (data['doctorRoom'] ?? data['doctorCounter'])?.toString();
@@ -496,7 +499,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 child: Text(
                                   timeSlot != null && timeSlot != 'Live Queue'
                                       ? 'Slot: $timeSlot'
-                                      : 'Estimated wait: ~$estimatedWait mins',
+                                      : 'Estimated wait: $waitRangeText',
                                   style: const TextStyle(
                                     color: subTextColor,
                                     fontSize: 11.5,
@@ -1278,7 +1281,10 @@ class _HomeScreenState extends State<HomeScreen> {
     final serviceName = token['serviceName']?.toString() ?? 'Hospital Service';
     final status = token['status']?.toString().toLowerCase() ?? 'waiting';
     final hospitalName = token['hospitalName']?.toString() ?? 'Sunrise Care Hospital';
-    final estimatedMinutes = token['estimatedMinutes'] ?? 15;
+    final int estimatedMinutes = (token['estimatedMinutes'] as num?)?.toInt() ?? 15;
+    final int minWait = (token['estimatedMinMinutes'] as num?)?.toInt() ?? estimatedMinutes;
+    final int maxWait = (token['estimatedMaxMinutes'] as num?)?.toInt() ?? (minWait + 5);
+    final String waitRangeText = minWait == maxWait ? '$minWait mins' : '$minWait-$maxWait mins';
     final doctorName = token['doctorName']?.toString();
     final doctorDesignation = token['doctorDesignation']?.toString();
     final doctorRoom = (token['doctorRoom'] ?? token['doctorCounter'])?.toString();
@@ -1490,7 +1496,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               Text(
                                 token['timeSlot'] != null && token['timeSlot'] != 'Live Queue'
                                     ? 'Slot: ${token['timeSlot']}'
-                                    : 'Est. wait: ~$estimatedMinutes mins',
+                                    : 'Est. wait: $waitRangeText',
                                 style: const TextStyle(
                                   color: subTextColor,
                                   fontSize: 11,

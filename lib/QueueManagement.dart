@@ -231,6 +231,8 @@ class _QueueManagementScreenState extends State<QueueManagementScreen> {
     String? selectedServiceName;
     Map<String, dynamic> assignedDoctor = {};
     int estimatedMinutes = 15;
+    int estimatedMinMinutes = 15;
+    int estimatedMaxMinutes = 20;
     bool isGenerating = false;
 
     // Fetch active services
@@ -250,7 +252,12 @@ class _QueueManagementScreenState extends State<QueueManagementScreen> {
       final firstService = serviceDocs.first;
       selectedServiceId = firstService['id']?.toString();
       selectedServiceName = firstService['name']?.toString() ?? 'General Consultation';
-      estimatedMinutes = (firstService['avgWaitMinutes'] as num?)?.toInt() ?? 15;
+      final legacyEst = (firstService['estimatedMinutes'] as num?)?.toInt() ??
+          (firstService['avgWaitMinutes'] as num?)?.toInt() ??
+          15;
+      estimatedMinMinutes = (firstService['estimatedMinMinutes'] as num?)?.toInt() ?? legacyEst;
+      estimatedMaxMinutes = (firstService['estimatedMaxMinutes'] as num?)?.toInt() ?? (legacyEst + 5);
+      estimatedMinutes = ((estimatedMinMinutes + estimatedMaxMinutes) / 2).round();
       assignedDoctor = _resolveDoctorForService(selectedServiceName!, firstService);
     }
 
@@ -353,7 +360,12 @@ class _QueueManagementScreenState extends State<QueueManagementScreen> {
                             setDialogState(() {
                               selectedServiceId = val;
                               selectedServiceName = matched['name']?.toString() ?? 'Service';
-                              estimatedMinutes = (matched['avgWaitMinutes'] as num?)?.toInt() ?? 15;
+                              final legacyEst = (matched['estimatedMinutes'] as num?)?.toInt() ??
+                                  (matched['avgWaitMinutes'] as num?)?.toInt() ??
+                                  15;
+                              estimatedMinMinutes = (matched['estimatedMinMinutes'] as num?)?.toInt() ?? legacyEst;
+                              estimatedMaxMinutes = (matched['estimatedMaxMinutes'] as num?)?.toInt() ?? (legacyEst + 5);
+                              estimatedMinutes = ((estimatedMinMinutes + estimatedMaxMinutes) / 2).round();
                               assignedDoctor = _resolveDoctorForService(selectedServiceName!, matched);
                             });
                           },
@@ -514,6 +526,8 @@ class _QueueManagementScreenState extends State<QueueManagementScreen> {
                               'joinedAt': FieldValue.serverTimestamp(),
                               'createdAt': FieldValue.serverTimestamp(),
                               'estimatedMinutes': estimatedMinutes,
+                              'estimatedMinMinutes': estimatedMinMinutes,
+                              'estimatedMaxMinutes': estimatedMaxMinutes,
                             });
                           });
 
@@ -557,8 +571,6 @@ class _QueueManagementScreenState extends State<QueueManagementScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final bool isWide = MediaQuery.of(context).size.width > 1050;
-
     if (businessId == null) {
       return const Center(
         child: Padding(
@@ -653,68 +665,75 @@ class _QueueManagementScreenState extends State<QueueManagementScreen> {
               }).toList();
             }
 
-            return SingleChildScrollView(
-              padding: const EdgeInsets.all(32),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _header(isWide, hospitalName, isQueueOpen),
-                  const SizedBox(height: 28),
-                  _summaryCards(
-                    waitingCount: waitingTokens.length,
-                    currentTokenNumber: currentPatient != null ? (currentPatient['tokenNumber']?.toString() ?? '-') : (waitingTokens.isNotEmpty ? '-' : 'None'),
-                    servedCount: completedTokens.length,
-                    avgWaitTime: '$avgWaitMinutes min',
+            return LayoutBuilder(
+              builder: (context, constraints) {
+                final bool isWide = constraints.maxWidth >= 960;
+                final double horizontalPadding = constraints.maxWidth < 600 ? 16 : 28;
+
+                return SingleChildScrollView(
+                  padding: EdgeInsets.all(horizontalPadding),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _header(isWide, hospitalName, isQueueOpen),
+                      const SizedBox(height: 28),
+                      _summaryCards(
+                        waitingCount: waitingTokens.length,
+                        currentTokenNumber: currentPatient != null ? (currentPatient['tokenNumber']?.toString() ?? '-') : (waitingTokens.isNotEmpty ? '-' : 'None'),
+                        servedCount: completedTokens.length,
+                        avgWaitTime: '$avgWaitMinutes min',
+                      ),
+                      const SizedBox(height: 28),
+                      if (isWide)
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: _liveQueue(
+                                tokens: displayTokens,
+                                activeCount: calledTokens.length + waitingTokens.length,
+                                waitingCount: waitingTokens.length,
+                                calledCount: calledTokens.length,
+                                completedCount: completedTokens.length,
+                                allCount: allTokenDocs.length,
+                              ),
+                            ),
+                            const SizedBox(width: 24),
+                            SizedBox(
+                              width: 320,
+                              child: _rightCards(
+                                currentPatient: currentPatient,
+                                upNextPatient: upNextPatient,
+                                waitingTokens: waitingTokens,
+                                hospitalName: hospitalName,
+                              ),
+                            ),
+                          ],
+                        )
+                      else
+                        Column(
+                          children: [
+                            _liveQueue(
+                              tokens: displayTokens,
+                              activeCount: calledTokens.length + waitingTokens.length,
+                              waitingCount: waitingTokens.length,
+                              calledCount: calledTokens.length,
+                              completedCount: completedTokens.length,
+                              allCount: allTokenDocs.length,
+                            ),
+                            const SizedBox(height: 24),
+                            _rightCards(
+                              currentPatient: currentPatient,
+                              upNextPatient: upNextPatient,
+                              waitingTokens: waitingTokens,
+                              hospitalName: hospitalName,
+                            ),
+                          ],
+                        ),
+                    ],
                   ),
-                  const SizedBox(height: 28),
-                  if (isWide)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          flex: 2,
-                          child: _liveQueue(
-                            tokens: displayTokens,
-                            activeCount: calledTokens.length + waitingTokens.length,
-                            waitingCount: waitingTokens.length,
-                            calledCount: calledTokens.length,
-                            completedCount: completedTokens.length,
-                            allCount: allTokenDocs.length,
-                          ),
-                        ),
-                        const SizedBox(width: 24),
-                        Expanded(
-                          child: _rightCards(
-                            currentPatient: currentPatient,
-                            upNextPatient: upNextPatient,
-                            waitingTokens: waitingTokens,
-                            hospitalName: hospitalName,
-                          ),
-                        ),
-                      ],
-                    )
-                  else
-                    Column(
-                      children: [
-                        _liveQueue(
-                          tokens: displayTokens,
-                          activeCount: calledTokens.length + waitingTokens.length,
-                          waitingCount: waitingTokens.length,
-                          calledCount: calledTokens.length,
-                          completedCount: completedTokens.length,
-                          allCount: allTokenDocs.length,
-                        ),
-                        const SizedBox(height: 24),
-                        _rightCards(
-                          currentPatient: currentPatient,
-                          upNextPatient: upNextPatient,
-                          waitingTokens: waitingTokens,
-                          hospitalName: hospitalName,
-                        ),
-                      ],
-                    ),
-                ],
-              ),
+                );
+              },
             );
           },
         );
@@ -1062,63 +1081,81 @@ class _QueueManagementScreenState extends State<QueueManagementScreen> {
               ),
             )
           else
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: DataTable(
-                headingRowColor: WidgetStatePropertyAll(
-                  Colors.black.withOpacity(0.18),
-                ),
-                columns: const [
-                  DataColumn(
-                    label: Text(
-                      'TOKEN',
-                      style: TextStyle(
-                        color: subTextColor,
-                        fontWeight: FontWeight.bold,
+            LayoutBuilder(
+              builder: (context, tableConstraints) {
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minWidth: tableConstraints.maxWidth,
+                    ),
+                    child: DataTable(
+                      columnSpacing: 18,
+                      horizontalMargin: 16,
+                      dataRowMinHeight: 68,
+                      dataRowMaxHeight: 84,
+                      headingRowColor: WidgetStatePropertyAll(
+                        Colors.black.withOpacity(0.18),
                       ),
+                      columns: const [
+                        DataColumn(
+                          label: Text(
+                            'TOKEN',
+                            style: TextStyle(
+                              color: subTextColor,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                        DataColumn(
+                          label: Text(
+                            'PATIENT / SERVICE',
+                            style: TextStyle(
+                              color: subTextColor,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                        DataColumn(
+                          label: Text(
+                            'WAITING TIME',
+                            style: TextStyle(
+                              color: subTextColor,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                        DataColumn(
+                          label: Text(
+                            'STATUS',
+                            style: TextStyle(
+                              color: subTextColor,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                        DataColumn(
+                          label: Text(
+                            'ACTIONS',
+                            style: TextStyle(
+                              color: subTextColor,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ],
+                      rows: tokens.map((token) {
+                        return _queueRow(token);
+                      }).toList(),
                     ),
                   ),
-                  DataColumn(
-                    label: Text(
-                      'PATIENT / SERVICE',
-                      style: TextStyle(
-                        color: subTextColor,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  DataColumn(
-                    label: Text(
-                      'WAITING TIME',
-                      style: TextStyle(
-                        color: subTextColor,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  DataColumn(
-                    label: Text(
-                      'STATUS',
-                      style: TextStyle(
-                        color: subTextColor,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  DataColumn(
-                    label: Text(
-                      'ACTIONS',
-                      style: TextStyle(
-                        color: subTextColor,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ],
-                rows: tokens.map((token) {
-                  return _queueRow(token);
-                }).toList(),
-              ),
+                );
+              },
             ),
         ],
       ),
@@ -1203,64 +1240,84 @@ class _QueueManagementScreenState extends State<QueueManagementScreen> {
         // Token Box
         DataCell(
           Container(
-            width: 48,
-            height: 44,
+            width: 52,
+            height: 42,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: gold.withOpacity(0.15),
               border: Border.all(color: gold.withOpacity(0.30)),
               borderRadius: BorderRadius.circular(9),
             ),
-            child: Text(
-              tokenNumber,
-              style: const TextStyle(
-                color: lightGold,
-                fontWeight: FontWeight.bold,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                tokenNumber,
+                style: const TextStyle(
+                  color: lightGold,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
           ),
         ),
         // Patient & Service
         DataCell(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                patientName.isNotEmpty ? patientName : service,
-                style: const TextStyle(
-                  color: textColor,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 13,
-                ),
-              ),
-              if (patientName.isNotEmpty)
-                Text(
-                  service,
-                  style: const TextStyle(
-                    color: subTextColor,
-                    fontSize: 11,
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 230),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    patientName.isNotEmpty ? patientName : service,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: textColor,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                    ),
                   ),
-                ),
-              if (doctorName.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.person_outline, size: 12, color: lightGold),
-                      const SizedBox(width: 3),
-                      Text(
-                        doctorRoom.isNotEmpty ? '$doctorName ($doctorRoom)' : doctorName,
-                        style: const TextStyle(
-                          color: lightGold,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                        ),
+                  if (patientName.isNotEmpty)
+                    Text(
+                      service,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: subTextColor,
+                        fontSize: 11,
                       ),
-                    ],
-                  ),
-                ),
-            ],
+                    ),
+                  if (doctorName.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.person_outline, size: 12, color: lightGold),
+                          const SizedBox(width: 3),
+                          Flexible(
+                            child: Text(
+                              doctorRoom.isNotEmpty ? '$doctorName ($doctorRoom)' : doctorName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: lightGold,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         ),
         // Waiting time
@@ -1297,22 +1354,34 @@ class _QueueManagementScreenState extends State<QueueManagementScreen> {
               if (statusLower == 'waiting') ...[
                 IconButton(
                   tooltip: 'Call Patient',
+                  padding: const EdgeInsets.all(6),
+                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  visualDensity: VisualDensity.compact,
                   onPressed: () => _updateTokenStatus(tokenId, 'called'),
-                  icon: const Icon(Icons.campaign, color: lightGold, size: 22),
+                  icon: const Icon(Icons.campaign, color: lightGold, size: 20),
                 ),
                 IconButton(
                   tooltip: 'Skip Token',
+                  padding: const EdgeInsets.all(6),
+                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  visualDensity: VisualDensity.compact,
                   onPressed: () => _skipTokenWithConfirmation(token),
-                  icon: const Icon(Icons.skip_next_outlined, color: subTextColor, size: 20),
+                  icon: const Icon(Icons.skip_next_outlined, color: subTextColor, size: 19),
                 ),
               ] else if (isCalled) ...[
                 IconButton(
                   tooltip: 'Mark Completed',
+                  padding: const EdgeInsets.all(6),
+                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  visualDensity: VisualDensity.compact,
                   onPressed: () => _updateTokenStatus(tokenId, 'completed'),
-                  icon: const Icon(Icons.check_circle, color: Color(0xFF4ADE80), size: 22),
+                  icon: const Icon(Icons.check_circle, color: Color(0xFF4ADE80), size: 20),
                 ),
                 IconButton(
                   tooltip: 'Call Patient Again',
+                  padding: const EdgeInsets.all(6),
+                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  visualDensity: VisualDensity.compact,
                   onPressed: () {
                     _updateTokenStatus(tokenId, 'called');
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -1322,43 +1391,54 @@ class _QueueManagementScreenState extends State<QueueManagementScreen> {
                       ),
                     );
                   },
-                  icon: const Icon(Icons.volume_up, color: lightGold, size: 20),
+                  icon: const Icon(Icons.volume_up, color: lightGold, size: 19),
                 ),
                 IconButton(
                   tooltip: 'Skip Token',
+                  padding: const EdgeInsets.all(6),
+                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  visualDensity: VisualDensity.compact,
                   onPressed: () => _skipTokenWithConfirmation(token),
-                  icon: const Icon(Icons.skip_next_outlined, color: subTextColor, size: 20),
+                  icon: const Icon(Icons.skip_next_outlined, color: subTextColor, size: 19),
                 ),
               ] else if (isCompleted || isSkipped) ...[
                 IconButton(
                   tooltip: 'Re-queue Token',
+                  padding: const EdgeInsets.all(6),
+                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  visualDensity: VisualDensity.compact,
                   onPressed: () => _updateTokenStatus(tokenId, 'waiting'),
-                  icon: const Icon(Icons.replay, color: subTextColor, size: 19),
+                  icon: const Icon(Icons.replay, color: subTextColor, size: 18),
                 ),
               ],
-              PopupMenuButton<String>(
-                icon: const Icon(Icons.more_vert, color: subTextColor, size: 18),
-                color: const Color(0xFF1E2638),
-                onSelected: (val) {
-                  if (val == 'call') {
-                    _updateTokenStatus(tokenId, 'called');
-                  } else if (val == 'complete') {
-                    _updateTokenStatus(tokenId, 'completed');
-                  } else if (val == 'skip') {
-                    _skipTokenWithConfirmation(token);
-                  } else if (val == 'cancel') {
-                    _updateTokenStatus(tokenId, 'cancelled');
-                  } else if (val == 'waiting') {
-                    _updateTokenStatus(tokenId, 'waiting');
-                  }
-                },
-                itemBuilder: (ctx) => [
-                  const PopupMenuItem(value: 'call', child: Text('Call Patient', style: TextStyle(color: textColor))),
-                  const PopupMenuItem(value: 'complete', child: Text('Mark Completed', style: TextStyle(color: textColor))),
-                  const PopupMenuItem(value: 'skip', child: Text('Skip Token', style: TextStyle(color: textColor))),
-                  const PopupMenuItem(value: 'waiting', child: Text('Move to Waiting', style: TextStyle(color: textColor))),
-                  const PopupMenuItem(value: 'cancel', child: Text('Cancel Token', style: TextStyle(color: Colors.redAccent))),
-                ],
+              SizedBox(
+                width: 32,
+                height: 32,
+                child: PopupMenuButton<String>(
+                  padding: EdgeInsets.zero,
+                  icon: const Icon(Icons.more_vert, color: subTextColor, size: 18),
+                  color: const Color(0xFF1E2638),
+                  onSelected: (val) {
+                    if (val == 'call') {
+                      _updateTokenStatus(tokenId, 'called');
+                    } else if (val == 'complete') {
+                      _updateTokenStatus(tokenId, 'completed');
+                    } else if (val == 'skip') {
+                      _skipTokenWithConfirmation(token);
+                    } else if (val == 'cancel') {
+                      _updateTokenStatus(tokenId, 'cancelled');
+                    } else if (val == 'waiting') {
+                      _updateTokenStatus(tokenId, 'waiting');
+                    }
+                  },
+                  itemBuilder: (ctx) => [
+                    const PopupMenuItem(value: 'call', child: Text('Call Patient', style: TextStyle(color: textColor))),
+                    const PopupMenuItem(value: 'complete', child: Text('Mark Completed', style: TextStyle(color: textColor))),
+                    const PopupMenuItem(value: 'skip', child: Text('Skip Token', style: TextStyle(color: textColor))),
+                    const PopupMenuItem(value: 'waiting', child: Text('Move to Waiting', style: TextStyle(color: textColor))),
+                    const PopupMenuItem(value: 'cancel', child: Text('Cancel Token', style: TextStyle(color: Colors.redAccent))),
+                  ],
+                ),
               ),
             ],
           ),
@@ -1455,20 +1535,27 @@ class _QueueManagementScreenState extends State<QueueManagementScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Row(
-                children: [
-                  Icon(Icons.person_outline, color: lightGold),
-                  SizedBox(width: 8),
-                  Text(
-                    'Current Patient',
-                    style: TextStyle(
-                      color: textColor,
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
+              const Flexible(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.person_outline, color: lightGold),
+                    SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        'Current Patient',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: textColor,
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
@@ -1579,11 +1666,11 @@ class _QueueManagementScreenState extends State<QueueManagementScreen> {
                     );
                   },
                   icon: const Icon(Icons.volume_up, size: 16),
-                  label: const Text('Re-Call'),
+                  label: const Text('Re-Call', overflow: TextOverflow.ellipsis),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: lightGold,
                     side: const BorderSide(color: gold),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                 ),
@@ -1593,11 +1680,11 @@ class _QueueManagementScreenState extends State<QueueManagementScreen> {
                 child: OutlinedButton.icon(
                   onPressed: () => _skipTokenWithConfirmation(currentPatient),
                   icon: const Icon(Icons.skip_next_outlined, size: 16),
-                  label: const Text('Skip Token'),
+                  label: const Text('Skip Token', overflow: TextOverflow.ellipsis),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: subTextColor,
                     side: BorderSide(color: Colors.white.withOpacity(0.18)),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                 ),
